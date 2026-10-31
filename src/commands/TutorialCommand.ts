@@ -1,7 +1,7 @@
 import { type ChatInputCommandInteraction, type Client, EmbedBuilder } from 'discord.js';
 import { ApplicationCommandOptionType, ApplicationCommandType } from 'discord-api-types/v10';
 
-import { logger } from '../app.js';
+import { logger } from '../logging/logger.js';
 import { type Command, handleApiResponse } from './Command.js';
 import { conf } from '../config/config.js';
 import {

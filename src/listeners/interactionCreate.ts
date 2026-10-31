@@ -1,6 +1,6 @@
 import { type ChatInputCommandInteraction, type Client, Events, MessageFlags } from 'discord.js';
 
-import { logger } from '../app.js';
+import { logger } from '../logging/logger.js';
 import { GlobalCommands } from '../commands/Command.js';
 
 export default (client: Client): void => {

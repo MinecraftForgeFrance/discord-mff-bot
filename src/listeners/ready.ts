@@ -1,6 +1,6 @@
 import { type Client, Events } from 'discord.js';
 import { GlobalCommands, GuildCommands } from '../commands/Command.js';
-import { logger } from '../app.js';
+import { logger } from '../logging/logger.js';
 
 export default (client: Client): void => {
     client.once(Events.ClientReady, async c => {
