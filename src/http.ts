@@ -68,6 +68,7 @@ export async function startWebServer(usersManager: UsersManager, client: Client)
             host: '::',
             port: 3000
         });
+        return fastify;
     }
     catch (err) {
         fastify.log.error(err);
