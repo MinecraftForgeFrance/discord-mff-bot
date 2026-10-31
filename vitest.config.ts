@@ -9,12 +9,22 @@ export default defineConfig({
         // Chemin des fichiers de test
         include: ['test/**/*.test.ts', 'test/**/*.spec.ts'],
         
+        // Fichier de setup global
+        setupFiles: ['./test/setup.ts'],
+        
         // Couverture de code
         coverage: {
             provider: 'v8',
             reporter: ['text', 'json', 'html'],
             include: ['src/**/*.ts'],
-            exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'node_modules', 'test/**']
+            exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'node_modules', 'test/**'],
+            // Ajouter ces seuils
+            thresholds: {
+                statements: 80,
+                branches: 80,
+                functions: 80,
+                lines: 80
+            }
         },
         
         // Options pour Node.js
