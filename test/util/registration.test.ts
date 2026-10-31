@@ -101,10 +101,13 @@ vi.mock('../../src/config/config.js', () => ({
     }
 }));
 
-vi.mock('../../src/util.js', () => ({
+vi.mock('../../src/util/util.ts', () => ({
     sendEmbedToLogChannel: vi.fn(),
     SUCCESS_COLOR: 0x00FF00
 }));
+
+// Import the mocked util module to access the mocks
+import { sendEmbedToLogChannel } from '../../src/util/util.ts';
 
 // Import after mocks
 import jwt from 'jsonwebtoken';
@@ -321,6 +324,32 @@ describe('registration.ts', () => {
             await expect(validateUserRegistration(payload, mockClient as any))
                 .rejects
                 .toThrow('Guild not found');
+        });
+
+        it('should handle sendEmbedToLogChannel error gracefully', async () => {
+            // Setup mocks for successful role addition
+            mockMember.roles.cache.has.mockReturnValue(false);
+            mockMember.roles.add.mockResolvedValue({});
+
+            // Mock sendEmbedToLogChannel to reject for this test only
+            const sendEmbedToLogChannelMock = vi.mocked(sendEmbedToLogChannel);
+            sendEmbedToLogChannelMock.mockRejectedValueOnce(new Error('Send failed'));
+
+            const payload = {
+                id: 'user-123',
+                displayName: 'TestUser',
+                avatarUrl: 'https://avatar.url',
+                forumUid: 456
+            };
+
+            // Should not throw even if sendEmbedToLogChannel fails
+            await expect(validateUserRegistration(payload, mockClient as any))
+                .resolves
+                .not.toThrow();
+
+            // Role should still be added
+            expect(mockMember.roles.add).toHaveBeenCalledWith('test-role-id');
+            expect(sendEmbedToLogChannelMock).toHaveBeenCalled();
         });
     });
 });
