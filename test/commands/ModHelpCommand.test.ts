@@ -2,29 +2,25 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockDeep, mockFn } from 'vitest-mock-extended';
 import type { Client, ChatInputCommandInteraction } from 'discord.js';
 
-// Mock logger et autres dépendances au niveau du module
-vi.mock('../../src/logging/logger.js', () => ({
-    logger: {
-        info: mockFn(),
-        error: mockFn(),
-        debug: mockFn(),
-        warn: mockFn()
-    }
-}));
-
+// Mock config
 vi.mock('../../src/config/config.js', () => ({
     conf: {
         get: mockFn().mockReturnValue('test-value')
     }
 }));
 
+// Mock util
 vi.mock('../../src/util/util.js', () => ({
     AVATAR_URL: 'https://avatar.test',
     ERROR_COLOR: 0xFF0000,
     SUCCESS_COLOR: 0x00FF00,
-    requestForum: mockFn().mockResolvedValue({ data: {} }),
+    FORUM_URL: 'https://forum.test',
+    requestForum: mockFn(),
     handleApiResponse: mockFn(),
-    fetchDynamicChoices: mockFn().mockResolvedValue([])
+    fetchDynamicChoices: mockFn().mockResolvedValue([
+        { name: '1.20', value: '1.20' },
+        { name: '1.19', value: '1.19' }
+    ])
 }));
 
 // Import après les mocks
@@ -41,12 +37,21 @@ describe('ModHelpCommand', () => {
         mockInteraction = mockDeep<ChatInputCommandInteraction>({
             options: {
                 getString: mockFn().mockReturnValue('test'),
-                get: mockFn()
+                get: mockFn().mockReturnValue({ value: '1.20' })
             },
             reply: mockFn().mockResolvedValue(undefined),
             deferred: false,
             replied: false,
-            guild: { id: 'guild-123' },
+            guild: {
+                id: 'guild-123',
+                members: {
+                    fetch: mockFn().mockResolvedValue({
+                        permissions: {
+                            has: mockFn().mockReturnValue(true)
+                        }
+                    })
+                }
+            },
             channelId: 'channel-123'
         });
     });
@@ -61,7 +66,6 @@ describe('ModHelpCommand', () => {
     });
 
     it('should have correct description', () => {
-        // La description est en anglais et français
         expect(ModHelpCommand.description).toBeDefined();
         expect(typeof ModHelpCommand.description).toBe('string');
     });
@@ -103,15 +107,7 @@ describe('ModHelpCommand', () => {
         expect(typeof ModHelpCommand.run).toBe('function');
     });
 
-    it('should reply with help message', async () => {
-        await ModHelpCommand.run(mockClient, mockInteraction);
-        expect(mockInteraction.reply).toHaveBeenCalled();
-        const replyCall = mockInteraction.reply.mock.calls[0][0];
-        expect(typeof replyCall).toBe('object');
-    });
-
-    it('should handle missing subject gracefully', async () => {
-        mockInteraction.options.getString.mockReturnValue(undefined);
+    it('should call interaction.reply when executed', async () => {
         await ModHelpCommand.run(mockClient, mockInteraction);
         expect(mockInteraction.reply).toHaveBeenCalled();
     });

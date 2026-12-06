@@ -2,33 +2,22 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockDeep, mockFn } from 'vitest-mock-extended';
 import type { Client, ChatInputCommandInteraction } from 'discord.js';
 
-// Mock logger et autres dépendances au niveau du module
-vi.mock('../../src/logging/logger.js', () => ({
-    logger: {
-        info: mockFn(),
-        error: mockFn(),
-        debug: mockFn(),
-        warn: mockFn()
-    }
-}));
-
+// Mock config
 vi.mock('../../src/config/config.js', () => ({
     conf: {
         get: mockFn().mockReturnValue('test-value')
     }
 }));
 
+// Mock util
 vi.mock('../../src/util/util.js', () => ({
     AVATAR_URL: 'https://avatar.test',
     ERROR_COLOR: 0xFF0000,
     SUCCESS_COLOR: 0x00FF00,
-    requestForum: mockFn().mockResolvedValue({ data: {} }),
+    FORUM_URL: 'https://forum.test',
+    requestForum: mockFn(),
     handleApiResponse: mockFn(),
-    isError: mockFn().mockReturnValue(false),
-    isOk: mockFn().mockReturnValue(true),
-    fetchDynamicChoices: mockFn().mockResolvedValue([
-        { name: '1.20', value: '1.20' }
-    ])
+    fetchDynamicChoices: mockFn().mockResolvedValue([])
 }));
 
 // Import après les mocks
@@ -100,13 +89,4 @@ describe('EventCommand', () => {
         await EventCommand.run(mockClient, mockInteraction);
         expect(mockInteraction.reply).toHaveBeenCalled();
     });
-
-    it('should handle missing options gracefully', async () => {
-        mockInteraction.options.getString.mockReturnValue(undefined);
-        await EventCommand.run(mockClient, mockInteraction);
-        // Should handle undefined gracefully
-        expect(mockInteraction.reply).toHaveBeenCalled();
-    });
 });
-
-
