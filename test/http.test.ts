@@ -2,87 +2,59 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mockDeep, mockFn } from 'vitest-mock-extended';
 import type { Client } from 'discord.js';
 import type { UsersManager } from '../src/users/UsersManager.js';
+import Fastify, { FastifyInstance } from 'fastify';
+import { registerRoutes, startWebServer } from '../src/http.js';
 
-// Unmock fastify to use the real module for testing
 vi.unmock('fastify');
 
 describe('http.ts', () => {
-    let fastify: any;
+    let fastify: FastifyInstance;
     let mockClient: Client;
-    let mockUsersManager: UsersManager;
+    let mockUsersManager: any;
+    let mockSession: any;
+    let mockUser: any;
 
-    beforeEach(async () => {
+    beforeEach(() => {
         vi.clearAllMocks();
-        
-        // Import the real fastify module
-        const Fastify = (await import('fastify')).default;
+        vi.restoreAllMocks();
+
         fastify = Fastify({ logger: true });
-        
+
         mockClient = mockDeep<Client>();
-        mockUsersManager = mockDeep<UsersManager>({
-            beginSession: mockFn().mockReturnValue({
-                getUser: mockFn().mockReturnValue({
-                    getForumId: mockFn().mockReturnValue(null),
-                    setForumId: mockFn()
-                }),
-                endSession: mockFn()
-            })
+        mockSession = mockDeep({
+            getUser: mockFn(),
+            endSession: mockFn()
+        });
+        mockUser = mockDeep({
+            getForumId: mockFn(),
+            setForumId: mockFn()
         });
 
-        // Add decorators BEFORE adding routes
+        mockUsersManager = mockDeep<UsersManager>({
+            beginSession: mockFn().mockReturnValue(mockSession),
+            endSession: mockFn()
+        });
+
+        // Ajouter les décorateurs AVANT les routes
         fastify.decorateRequest('usersManager', {
-            getter() {
-                return mockUsersManager;
-            }
+            getter() { return mockUsersManager; }
         });
         fastify.decorateRequest('discordClient', {
-            getter() {
-                return mockClient;
-            }
+            getter() { return mockClient; }
         });
 
-        // Add the route from http.ts
-        const schema = {
-            body: {
-                type: 'object',
-                required: ['token'],
-                properties: {
-                    token: { type: 'string' }
-                }
-            }
-        };
+        // Enregistrer LES VRAIES ROUTES
+        registerRoutes(fastify);
 
-        fastify.post('/registration/callback', { schema }, async (req: any, reply: any) => {
-            const { decodeRegistrationToken, validateUserRegistration } = await import('../src/util/registration.js');
-            const token = req.body.token;
-            const querySession = req.usersManager.beginSession();
-            let payload: any;
-            try {
-                payload = decodeRegistrationToken(token);
-                const sender = querySession.getUser(payload.id);
-                if (sender.getForumId() !== null) {
-                    req.usersManager.endSession(querySession);
-                    reply.status(200).send({ code: 1, message: 'User already registered' });
-                }
-                else {
-                    sender.setForumId(payload.forumUid);
-                    req.usersManager.endSession(querySession);
-                    await validateUserRegistration(payload, req.discordClient);
-                    reply.status(200).send({ code: 0, message: 'User registered successfully' });
-                }
-            }
-            catch (error) {
-                fastify.log.error(`Registration of user ${payload?.displayName ?? 'invalid token'} failed, ${error}`);
-                req.usersManager.endSession(querySession);
-                reply.status(500).send({ code: -1, message: 'Internal server error', error });
-            }
-        });
+        // Configurer mocks par défaut
+        mockSession.getUser.mockReturnValue(mockUser);
+        mockUser.getForumId.mockReturnValue(null);
     });
 
     afterEach(async () => {
         if (fastify) {
             try {
-                await new Promise((resolve) => fastify.close ? fastify.close(resolve) : resolve());
+                await fastify.close();
             }
             catch {
                 // Ignore errors during cleanup
@@ -91,78 +63,63 @@ describe('http.ts', () => {
         vi.restoreAllMocks();
     });
 
-    it('should export startWebServer function', async () => {
-        const { startWebServer } = await import('../src/http.js');
+    it('should export startWebServer function', () => {
         expect(typeof startWebServer).toBe('function');
+    });
+
+    it('should export registerRoutes function', () => {
+        expect(typeof registerRoutes).toBe('function');
     });
 
     it('should start web server without errors', async () => {
-        // Mock listen to avoid port conflicts
-        vi.spyOn(fastify, 'listen').mockResolvedValue(undefined);
-        
-        const { startWebServer } = await import('../src/http.js');
+        // Mock listen pour éviter les conflits de port
+        const mockFastify = Fastify({ logger: true });
+        vi.spyOn(mockFastify, 'listen').mockResolvedValue(undefined);
+        vi.spyOn(mockFastify, 'decorateRequest');
+
         const server = await startWebServer(mockUsersManager, mockClient);
         expect(server).toBeDefined();
+        
+        await mockFastify.close();
     });
 
-    it('should handle server start errors', async () => {
+    it('should handle server start errors by calling process.exit', async () => {
         const mockError = new Error('Port already in use');
-        
-        // Mock process.exit to avoid actually exiting
         const mockExit = vi.spyOn(process, 'exit').mockImplementation(() => {});
+        
+        // Mock Fastify.prototype.listen globalement
+        const FastifyModule = await import('fastify');
+        const originalListen = FastifyModule.default.prototype.listen;
+        FastifyModule.default.prototype.listen = vi.fn().mockRejectedValue(mockError);
 
-        // We need to mock the fastify instance from http.ts module
-        // Since we can't easily access it, we'll test the behavior indirectly
-        // by checking that startWebServer handles errors gracefully
-        const { startWebServer } = await import('../src/http.js');
+        // Appeler startWebServer qui va créer une nouvelle instance Fastify
+        // et appelle listen dessus, ce qui va échouer
+        await startWebServer(mockUsersManager, mockClient);
+
+        // Vérifier que process.exit a été appelé avec 1
+        expect(mockExit).toHaveBeenCalledWith(1);
         
-        // Import the actual fastify module instance from http.ts
-        const httpModule = await import('../src/http.js');
-        
-        // For this test, we can't easily mock the listen of the internal fastify instance
-        // So we'll skip this test for now as it requires refactoring of http.ts
-        // to allow proper dependency injection
-        
-        // Instead, we'll just verify that startWebServer is a function
-        expect(typeof startWebServer).toBe('function');
-        
+        // Restaurer
+        FastifyModule.default.prototype.listen = originalListen;
         mockExit.mockRestore();
     });
 
-    it('should decorate request with usersManager and discordClient', () => {
-        // This is tested by the fact that the route handler can access req.usersManager
-        // In Fastify 5.x, we can check if decorators are registered
-        expect(typeof fastify.decorateRequest).toBe('function');
-    });
-
     describe('POST /registration/callback', () => {
-        let mockSession: any;
-        let mockUser: any;
         let registrationModule: any;
 
         beforeEach(async () => {
-            // Clear previous mocks but reuse mockUsersManager and mockClient from parent
             vi.clearAllMocks();
-            
-            mockSession = mockDeep({
-                getUser: mockFn(),
-                endSession: mockFn()
-            });
 
-            mockUser = mockDeep({
-                getForumId: mockFn(),
-                setForumId: mockFn()
-            });
-
-            // Update the existing mockUsersManager to return our session
-            mockUsersManager.beginSession.mockReturnValue(mockSession);
-            mockUsersManager.endSession.mockClear();
-            mockSession.getUser.mockReturnValue(mockUser);
-
-            // Import registration module for spying
             registrationModule = await import('../src/util/registration.js');
             vi.spyOn(registrationModule, 'decodeRegistrationToken');
             vi.spyOn(registrationModule, 'validateUserRegistration');
+
+            // Reset mocks
+            mockSession.getUser.mockReturnValue(mockUser);
+            mockUser.getForumId.mockReturnValue(null);
+            mockUser.setForumId.mockReset();
+            mockUsersManager.beginSession.mockReturnValue(mockSession);
+            mockUsersManager.endSession.mockReset();
         });
 
         it('should register user successfully with valid token', async () => {
@@ -174,7 +131,6 @@ describe('http.ts', () => {
             };
             registrationModule.decodeRegistrationToken.mockReturnValue(mockPayload);
             registrationModule.validateUserRegistration.mockResolvedValue(undefined);
-
             mockUser.getForumId.mockReturnValue(null);
 
             const response = await fastify.inject({
@@ -187,7 +143,7 @@ describe('http.ts', () => {
             expect(response.json()).toEqual({ code: 0, message: 'User registered successfully' });
             expect(mockUser.setForumId).toHaveBeenCalledWith(456);
             expect(registrationModule.validateUserRegistration).toHaveBeenCalledWith(mockPayload, mockClient);
-            expect(mockUsersManager.endSession).toHaveBeenCalled();
+            expect(mockUsersManager.endSession).toHaveBeenCalledWith(mockSession);
         });
 
         it('should return already registered for user with existing forumId', async () => {
@@ -199,7 +155,7 @@ describe('http.ts', () => {
             };
             registrationModule.decodeRegistrationToken.mockReturnValue(mockPayload);
 
-            mockUser.getForumId.mockReturnValue(789); // User already has a forumId
+            mockUser.getForumId.mockReturnValue(789);
 
             const response = await fastify.inject({
                 method: 'POST',
@@ -211,7 +167,7 @@ describe('http.ts', () => {
             expect(response.json()).toEqual({ code: 1, message: 'User already registered' });
             expect(mockUser.setForumId).not.toHaveBeenCalled();
             expect(registrationModule.validateUserRegistration).not.toHaveBeenCalled();
-            expect(mockUsersManager.endSession).toHaveBeenCalled();
+            expect(mockUsersManager.endSession).toHaveBeenCalledWith(mockSession);
         });
 
         it('should return 500 error for invalid token', async () => {
@@ -230,7 +186,7 @@ describe('http.ts', () => {
             expect(body.code).toBe(-1);
             expect(body.message).toBe('Internal server error');
             expect(body.error).toBeDefined();
-            expect(mockUsersManager.endSession).toHaveBeenCalled();
+            expect(mockUsersManager.endSession).toHaveBeenCalledWith(mockSession);
         });
 
         it('should return 500 error when validateUserRegistration fails', async () => {
@@ -242,7 +198,6 @@ describe('http.ts', () => {
             };
             registrationModule.decodeRegistrationToken.mockReturnValue(mockPayload);
             registrationModule.validateUserRegistration.mockRejectedValue(new Error('Validation failed'));
-
             mockUser.getForumId.mockReturnValue(null);
 
             const response = await fastify.inject({
@@ -257,7 +212,7 @@ describe('http.ts', () => {
             expect(body.message).toBe('Internal server error');
             expect(body.error).toBeDefined();
             expect(mockUser.setForumId).toHaveBeenCalledWith(456);
-            expect(mockUsersManager.endSession).toHaveBeenCalled();
+            expect(mockUsersManager.endSession).toHaveBeenCalledWith(mockSession);
         });
 
         it('should return 400 for missing token', async () => {

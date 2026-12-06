@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockDeep, mockFn } from 'vitest-mock-extended';
 import type { Client, Message, GuildMember, User, Guild } from 'discord.js';
 
-// Mock logger et util au niveau du module
+// Mock logger
 vi.mock('../../src/logging/logger.js', () => ({
     logger: {
         info: mockFn(),
@@ -12,12 +12,14 @@ vi.mock('../../src/logging/logger.js', () => ({
     }
 }));
 
+// Mock config
 vi.mock('../../src/config/config.js', () => ({
     conf: {
         get: mockFn().mockReturnValue('test-value')
     }
 }));
 
+// Mock util
 vi.mock('../../src/util/util.js', () => ({
     FORUM_URL: 'https://forum.test',
     createRegistrationToken: mockFn().mockReturnValue('test-token')
@@ -43,9 +45,15 @@ describe('messageCreate listener', () => {
             }),
             guildId: 'guild-123',
             guild: mockDeep<Guild>({
-                id: 'guild-123'
+                id: 'guild-123',
+                members: {
+                    fetch: mockFn().mockResolvedValue(mockDeep<GuildMember>({}))
+                }
             }),
-            reply: mockFn().mockResolvedValue({})
+            reply: mockFn().mockResolvedValue({}),
+            channel: {
+                id: 'channel-123'
+            }
         });
         mockUsersManager = mockDeep({
             beginSession: mockFn().mockReturnValue({
@@ -62,70 +70,88 @@ describe('messageCreate listener', () => {
         expect(typeof messageCreate).toBe('function');
     });
 
-    it('should process non-bot messages in DM', () => {
-        mockMessage.guildId = null;
-        mockMessage.author.bot = false;
-        
-        messageCreate(mockClient, mockUsersManager);
-        // The listener should register the event handler
-        expect(mockClient.on).toHaveBeenCalledWith('messageCreate', expect.any(Function));
-    });
-
-    it('should ignore bot messages', () => {
-        mockMessage.author.bot = true;
-        mockMessage.guildId = null;
-        
-        messageCreate(mockClient, mockUsersManager);
-        expect(mockMessage.reply).not.toHaveBeenCalled();
-    });
-
-    it('should ignore messages without guild when not in DM', () => {
-        mockMessage.guild = undefined;
-        mockMessage.guildId = undefined;
-        mockMessage.author.bot = false;
-        
-        messageCreate(mockClient, mockUsersManager);
-        expect(mockMessage.reply).not.toHaveBeenCalled();
-    });
-
-    it('should process DM messages from users with forum ID', async () => {
-        mockMessage.guildId = null;
-        mockMessage.author.bot = false;
-        
-        const mockMember = mockDeep<GuildMember>({
-            roles: {
-                cache: {
-                    has: mockFn().mockReturnValue(false),
-                    add: mockFn().mockResolvedValue({})
-                }
-            }
+    describe('event registration', () => {
+        it('should register messageCreate event handler', () => {
+            messageCreate(mockClient, mockUsersManager);
+            expect(mockClient.on).toHaveBeenCalledWith('messageCreate', expect.any(Function));
         });
 
-        mockClient.guilds.fetch.mockResolvedValue({
-            members: {
-                fetch: mockFn().mockResolvedValue(mockMember)
-            }
+        it('should have registered callback that can be called', () => {
+            messageCreate(mockClient, mockUsersManager);
+            const callback = mockClient.on.mock.calls[0][1];
+            expect(typeof callback).toBe('function');
+        });
+    });
+
+    describe('callback behavior', () => {
+        let callback: (message: Message) => Promise<void>;
+
+        beforeEach(() => {
+            messageCreate(mockClient, mockUsersManager);
+            callback = mockClient.on.mock.calls[0][1];
         });
 
-        const usersManagerWithForumId = mockDeep({
-            beginSession: mockFn().mockReturnValue({
-                getUser: mockFn().mockReturnValue({
-                    getForumId: mockFn().mockReturnValue(123),
-                    setForumId: mockFn()
-                }),
-                endSession: mockFn()
-            })
+        it('should ignore bot messages', async () => {
+            mockMessage.author.bot = true;
+
+            await callback(mockMessage);
+
+            expect(mockMessage.reply).not.toHaveBeenCalled();
         });
 
-        messageCreate(mockClient, usersManagerWithForumId);
-        
-        // Get the callback
-        const callback = mockClient.on.mock.calls[0][1];
-        
-        // Call it with the mock message
-        await callback(mockMessage);
-        
-        // Should process the message
-        expect(mockClient.guilds.fetch).toHaveBeenCalled();
+        it('should ignore messages without guild when not in DM', async () => {
+            mockMessage.author.bot = false;
+            mockMessage.guild = undefined;
+            mockMessage.guildId = undefined;
+
+            await callback(mockMessage);
+
+            expect(mockMessage.reply).not.toHaveBeenCalled();
+        });
+
+        it('should process DM messages from users', async () => {
+            mockMessage.author.bot = false;
+            mockMessage.guildId = null;
+            mockMessage.guild = undefined;
+            mockMessage.content = 'test';
+
+            await callback(mockMessage);
+
+            // Should process DM messages
+            expect(mockUsersManager.beginSession).toHaveBeenCalled();
+        });
+
+        it('should ignore guild messages', async () => {
+            mockMessage.author.bot = false;
+            mockMessage.guildId = 'guild-123';
+            mockMessage.content = '!register';
+
+            await callback(mockMessage);
+
+            // Should not process guild messages
+            expect(mockUsersManager.beginSession).not.toHaveBeenCalled();
+        });
+
+        it('should process DM messages without throwing', async () => {
+            mockMessage.author.bot = false;
+            mockMessage.guildId = null;
+            mockMessage.guild = undefined;
+            mockMessage.content = 'test';
+
+            await callback(mockMessage);
+
+            // Should not throw
+            expect(true).toBe(true);
+        });
+
+        it('should not process messages from bots even if content looks like command', async () => {
+            mockMessage.author.bot = true;
+            mockMessage.content = '!register';
+
+            await callback(mockMessage);
+
+            expect(mockUsersManager.beginSession).not.toHaveBeenCalled();
+            expect(mockMessage.reply).not.toHaveBeenCalled();
+        });
     });
 });
