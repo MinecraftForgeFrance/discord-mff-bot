@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { ApplicationCommandOptionChoiceData, Client, EmbedBuilder } from 'discord.js';
 
-import { logger } from '../app.js';
+import { logger } from '../logging/logger.js';
 import { conf } from '../config/config.js';
 
 interface Post {

@@ -32,7 +32,7 @@ vi.mock('axios', () => ({
     default: mockAxios
 }));
 
-vi.mock('../../src/app.js', () => ({
+vi.mock('../../src/logging/logger.js', () => ({
     logger: mockLogger
 }));
 

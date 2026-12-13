@@ -14,6 +14,7 @@
         "test": "vitest run",
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage",
+        "test:coverage:check": "vitest run --coverage --coverage.thresholds.statements=80 --coverage.thresholds.branches=80 --coverage.thresholds.functions=80 --coverage.thresholds.lines=80",
         "lint": "eslint ."
     },
     "keywords": [],
@@ -43,12 +44,13 @@
         "@eslint/js": "^10.0.1",
         "@types/jsonwebtoken": "^9.0.10",
         "@types/node": "^24.0.4",
-        "@vitest/coverage-v8": "^4.1.9",
-        "eslint": "^10.16.0",
+        "@vitest/coverage-v8": "^5.0.5",
+        "eslint": "^10.5.0",
         "memfs": "^4.14.0",
         "ts-node": "^10.9.2",
         "typescript": "^6.0.2",
-        "typescript-eslint": "^8.74.0",
-        "vitest": "^4.1.11"
+        "typescript-eslint": "^8.35.0",
+        "vitest": "^5.0.5",
+        "vitest-mock-extended": "^5.1.1"
     }
 }
